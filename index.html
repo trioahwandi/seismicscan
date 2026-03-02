@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SeismicScan — Testnet Explorer</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.9.0/ethers.umd.min.js"></script>
+<style>
+:root {
+  --bg:        #161616;
+  --surface:   #1e1518;
+  --surface2:  #251a1f;
+  --border:    #2e1f27;
+  --border2:   #3d2a34;
+  --plum:      #523040;
+  --mauve:     #825A6D;
+  --gold:      #A6924D;
+  --gold-dim:  rgba(166,146,77,0.12);
+  --gold-glow: rgba(166,146,77,0.25);
+  --cream:     #D1CCBF;
+  --cream-dim: rgba(209,204,191,0.07);
+  --text:      #a89f96;
+  --text-bright: #D1CCBF;
+  --muted:     #5a4a50;
+  --muted2:    #7a6068;
+  --green:     #8db87a;
+  --orange:    #c97a4a;
+}
+
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Syne', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── Background atmosphere ── */
+.bg-layer {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(ellipse 90% 60% at 0% 0%, rgba(82,48,64,0.35) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 50% at 100% 100%, rgba(130,90,109,0.15) 0%, transparent 55%),
+    radial-gradient(ellipse 50% 40% at 60% 40%, rgba(166,146,77,0.04) 0%, transparent 50%);
+}
+
+.noise {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-size: 256px 256px;
+}
+
+/* ── Wrap ── */
+.wrap { max-width: 1300px; margin: 0 auto; padding: 0 28px; position: relative; z-index: 1; }
+
+/* ── Header ── */
+header {
+  position: sticky; top: 0; z-index: 200;
+  background: rgba(22,16,18,0.92);
+  backdrop-filter: blur(28px);
+  border-bottom: 1px solid var(--border);
+}
+
+.header-inner {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 16px 0;
+}
+
+.logo { display:flex; align-items:center; gap:12px; text-decoration:none; }
+
+.logo-mark {
+  width: 40px; height: 40px;
+  background: linear-gradient(135deg, rgba(82,48,64,0.8), rgba(166,146,77,0.3));
+  border: 1px solid rgba(166,146,77,0.4);
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 20px rgba(166,146,77,0.1);
+}
+.logo-mark svg { width: 22px; height: 22px; }
+
+.logo-name { font-size: 19px; font-weight: 800; letter-spacing: -0.5px; color: var(--cream); }
+.logo-name em { font-style: normal; color: var(--gold); }
+
+.tag {
+  font-family: 'Space Mono', monospace;
+  font-size: 9px; letter-spacing: 2px;
+  background: var(--gold-dim);
+  border: 1px solid rgba(166,146,77,0.3);
+  color: var(--gold); padding: 3px 9px; border-radius: 20px;
+  text-transform: uppercase;
+}
+
+.hdr-right { display: flex; align-items: center; gap: 20px; }
+
+.chain-info {
+  font-family: 'Space Mono', monospace; font-size: 10px;
+  color: var(--muted); display: flex; flex-direction: column; gap: 2px; text-align: right;
+}
+.chain-info b { color: var(--muted2); font-weight: 400; }
+
+.live-pill { display: flex; align-items: center; gap: 7px; font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted2); }
+.live-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 10px var(--green);
+  animation: blink 2.2s ease-in-out infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+/* ── Seismic wave bar ── */
+.wave-bar {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--plum) 20%, var(--mauve) 40%, var(--gold) 60%, var(--mauve) 80%, transparent 100%);
+  background-size: 300% 100%;
+  animation: wave-move 6s linear infinite;
+  margin: 32px 0 28px;
+  opacity: 0.8;
+}
+@keyframes wave-move { 0%{background-position:-100% 0} 100%{background-position:200% 0} }
+
+/* ── Search ── */
+.search-row { display: flex; gap: 10px; margin-bottom: 32px; }
+
+.search-wrap { flex: 1; position: relative; }
+.search-wrap::before {
+  content: '⌕'; position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+  font-size: 18px; color: var(--muted); pointer-events: none; z-index: 1;
+}
+
+.search-input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  padding: 13px 16px 13px 44px;
+  font-family: 'Space Mono', monospace; font-size: 12px;
+  color: var(--text-bright); outline: none;
+  transition: border-color .25s, box-shadow .25s;
+}
+.search-input::placeholder { color: var(--muted); }
+.search-input:focus {
+  border-color: rgba(166,146,77,.5);
+  box-shadow: 0 0 0 3px rgba(166,146,77,.07);
+}
+
+.search-btn {
+  padding: 13px 28px;
+  background: linear-gradient(135deg, var(--plum), var(--mauve));
+  border: 1px solid rgba(166,146,77,0.2);
+  border-radius: 12px;
+  font-family: 'Syne', sans-serif; font-weight: 700; font-size: 13px;
+  color: var(--cream); cursor: pointer; white-space: nowrap;
+  transition: opacity .2s, transform .1s, box-shadow .2s;
+}
+.search-btn:hover {
+  opacity: .9;
+  box-shadow: 0 4px 20px rgba(130,90,109,0.3);
+}
+.search-btn:active { transform: scale(.97); }
+
+/* ── Search Result ── */
+.search-result {
+  display: none;
+  background: var(--surface);
+  border: 1px solid rgba(166,146,77,.25);
+  border-radius: 14px; padding: 22px;
+  margin-bottom: 28px; animation: fadeIn .3s ease;
+}
+.search-result.show { display: block; }
+.result-label { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gold); margin-bottom: 16px; }
+.result-table { width: 100%; border-collapse: collapse; }
+.result-table tr { border-bottom: 1px solid var(--border); }
+.result-table tr:last-child { border-bottom: none; }
+.result-table td { font-family: 'Space Mono', monospace; font-size: 11px; padding: 10px 4px; }
+.result-table td:first-child { color: var(--muted); width: 140px; min-width: 140px; }
+.result-table td:last-child { color: var(--text-bright); word-break: break-all; }
+
+/* ── Error ── */
+.err-bar {
+  display: none; font-family: 'Space Mono', monospace; font-size: 11px;
+  color: var(--orange); background: rgba(201,122,74,.06);
+  border: 1px solid rgba(201,122,74,.2); border-radius: 8px;
+  padding: 10px 16px; margin-bottom: 20px; animation: fadeIn .3s;
+}
+.err-bar.show { display: block; }
+
+/* ── Stat cards ── */
+.stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-bottom: 28px; }
+@media(max-width:900px) { .stats { grid-template-columns: repeat(2,1fr); } }
+
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px; padding: 20px 22px;
+  position: relative; overflow: hidden;
+  transition: border-color .3s, transform .2s, box-shadow .3s;
+}
+.stat-card:hover {
+  border-color: var(--border2);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+}
+
+.stat-card::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(135deg, rgba(82,48,64,0.2) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+.stat-card::after {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  opacity: 0; transition: opacity .3s;
+}
+.stat-card.c1::after { background: linear-gradient(90deg, var(--plum), transparent); }
+.stat-card.c2::after { background: linear-gradient(90deg, var(--mauve), transparent); }
+.stat-card.c3::after { background: linear-gradient(90deg, var(--gold), transparent); }
+.stat-card.c4::after { background: linear-gradient(90deg, var(--cream), transparent); }
+.stat-card:hover::after { opacity: 1; }
+
+.stat-lbl {
+  font-size: 10px; font-weight: 600; letter-spacing: 2px;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 10px;
+}
+.stat-val {
+  font-family: 'Space Mono', monospace; font-size: 28px; font-weight: 700;
+  color: var(--text-bright); line-height: 1; margin-bottom: 6px;
+}
+.stat-val.c1 { color: #825A6D; }
+.stat-val.c2 { color: var(--mauve); }
+.stat-val.c3 { color: var(--gold); }
+.stat-val.c4 { color: var(--cream); }
+.stat-sub { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); }
+
+/* ── Section header ── */
+.sec-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.sec-title {
+  font-size: 11px; font-weight: 700; letter-spacing: 2px;
+  text-transform: uppercase; color: var(--muted2);
+  display: flex; align-items: center; gap: 10px;
+}
+.sec-title::before { content: ''; display: block; width: 3px; height: 14px; background: var(--gold); border-radius: 2px; }
+.sec-btn {
+  font-family: 'Space Mono', monospace; font-size: 10px; color: var(--gold);
+  background: var(--gold-dim); border: 1px solid rgba(166,146,77,.2);
+  border-radius: 6px; padding: 5px 12px; cursor: pointer; transition: all .2s;
+}
+.sec-btn:hover { background: rgba(166,146,77,.18); border-color: rgba(166,146,77,.4); }
+
+/* ── Tables ── */
+.tbl-wrap {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; overflow: hidden; margin-bottom: 28px;
+}
+.tbl-wrap table { width: 100%; border-collapse: collapse; }
+.tbl-wrap th {
+  font-family: 'Space Mono', monospace; font-size: 9px; letter-spacing: 2px;
+  text-transform: uppercase; color: var(--muted); text-align: left;
+  padding: 13px 20px; background: rgba(255,255,255,.015); border-bottom: 1px solid var(--border);
+}
+.tbl-wrap td {
+  font-family: 'Space Mono', monospace; font-size: 11px; color: var(--text);
+  padding: 12px 20px; border-bottom: 1px solid rgba(30,16,22,.8);
+}
+.tbl-wrap tr:last-child td { border-bottom: none; }
+.tbl-wrap tr:hover td { background: rgba(130,90,109,.04); }
+
+.hash-link { color: var(--gold); cursor: pointer; font-size: 11px; }
+.hash-link:hover { text-decoration: underline; color: #c4ac5e; }
+.num-badge { background: rgba(82,48,64,.4); color: var(--mauve); border-radius: 5px; padding: 2px 8px; font-size: 10px; }
+.age-text { color: var(--muted); font-size: 10px; }
+.block-num { color: var(--text-bright); font-weight: 700; }
+.miner-addr { color: var(--muted2); font-size: 10px; }
+
+/* ── Two col ── */
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media(max-width:900px){ .two-col { grid-template-columns: 1fr; } }
+
+/* ── Wave viz ── */
+.wave-viz { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 20px 16px; margin-bottom: 28px; }
+.wave-canvas { width: 100%; height: 80px; display: block; }
+
+/* ── Toast ── */
+.toast {
+  position: fixed; bottom: 28px; right: 28px; z-index: 999;
+  background: var(--surface2); border: 1px solid rgba(166,146,77,.25);
+  border-radius: 10px; padding: 12px 18px;
+  font-family: 'Space Mono', monospace; font-size: 11px; color: var(--gold);
+  transform: translateY(80px); opacity: 0;
+  transition: all .35s cubic-bezier(.34,1.56,.64,1);
+}
+.toast.show { transform: translateY(0); opacity: 1; }
+
+/* ── Footer ── */
+footer { border-top: 1px solid var(--border); padding: 24px 0 32px; }
+.footer-inner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.footer-l { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); }
+.footer-l span { color: var(--muted2); }
+.footer-links { display: flex; gap: 24px; flex-wrap: wrap; }
+.footer-links a { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); text-decoration: none; transition: color .2s; }
+.footer-links a:hover { color: var(--gold); }
+
+/* ── Animations ── */
+@keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+.fade-in { animation: fadeIn .4s ease both; }
+
+/* ── Divider ornament ── */
+.ornament {
+  display: flex; align-items: center; gap: 16px;
+  margin-bottom: 28px; opacity: 0.4;
+}
+.ornament::before, .ornament::after {
+  content: ''; flex: 1; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold));
+}
+.ornament::after { background: linear-gradient(90deg, var(--gold), transparent); }
+.ornament span { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--gold); letter-spacing: 3px; white-space: nowrap; }
+
+main { padding: 28px 0 40px; }
+</style>
+</head>
+<body>
+<div class="bg-layer"></div>
+<div class="noise"></div>
+
+<!-- Header -->
+<header>
+  <div class="wrap">
+    <div class="header-inner">
+      <a class="logo" href="#">
+        <div class="logo-mark">
+          <svg viewBox="0 0 22 22" fill="none">
+            <path d="M2 11 Q5.5 5 9 11 Q12.5 17 16 11 Q19 6 20 11" stroke="#A6924D" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <circle cx="11" cy="11" r="2.5" fill="#A6924D"/>
+            <circle cx="11" cy="11" r="5" stroke="#A6924D" stroke-width="1" opacity=".3"/>
+          </svg>
+        </div>
+        <span class="logo-name">Seismic<em>Scan</em></span>
+        <span class="tag">Testnet</span>
+      </a>
+      <div class="hdr-right">
+        <div class="chain-info">
+          <span>Chain ID: <b>5124</b></span>
+          <span>EVM L1 · <b>~600ms</b></span>
+        </div>
+        <div class="live-pill">
+          <div class="live-dot"></div>
+          <span id="statusText">Connecting</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div class="wave-bar"></div>
+
+    <!-- Search -->
+    <div class="search-row">
+      <div class="search-wrap">
+        <input class="search-input" id="searchInput" placeholder="Search by address or block number…" />
+      </div>
+      <button class="search-btn" id="searchBtn">Search</button>
+    </div>
+
+    <div class="err-bar" id="errBar"></div>
+    <div class="search-result" id="searchResult"></div>
+
+    <!-- Stats -->
+    <div class="stats">
+      <div class="stat-card c1">
+        <div class="stat-lbl">Latest Block</div>
+        <div class="stat-val c1" id="latestBlock">—</div>
+        <div class="stat-sub" id="blockAge">waiting…</div>
+      </div>
+      <div class="stat-card c2">
+        <div class="stat-lbl">Gas Price</div>
+        <div class="stat-val c2" id="gasPrice">—</div>
+        <div class="stat-sub">Gwei</div>
+      </div>
+      <div class="stat-card c3">
+        <div class="stat-lbl">Tx in Latest</div>
+        <div class="stat-val c3" id="txCount">—</div>
+        <div class="stat-sub">transactions</div>
+      </div>
+      <div class="stat-card c4">
+        <div class="stat-lbl">Block Time</div>
+        <div class="stat-val c4">~600</div>
+        <div class="stat-sub">milliseconds</div>
+      </div>
+    </div>
+
+    <!-- Wave viz -->
+    <div class="wave-viz">
+      <div class="sec-hdr" style="margin-bottom:12px">
+        <div class="sec-title">Block Activity</div>
+        <span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--muted)">last 20 blocks · tx/block</span>
+      </div>
+      <canvas class="wave-canvas" id="waveCanvas"></canvas>
+    </div>
+
+    <div class="ornament"><span>◆ NETWORK ◆</span></div>
+
+    <!-- Two col -->
+    <div class="two-col">
+      <div>
+        <div class="sec-hdr">
+          <div class="sec-title">Latest Blocks</div>
+          <button class="sec-btn" id="refreshBlocksBtn">↻ Refresh</button>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Block</th><th>Txns</th><th>Validator</th><th>Age</th></tr></thead>
+            <tbody id="blocksBody">
+              <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:28px;font-family:'Space Mono',monospace;font-size:11px">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div class="sec-hdr"><div class="sec-title">Network Info</div></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Property</th><th>Value</th></tr></thead>
+            <tbody>
+              <tr><td style="color:var(--muted)">Network</td><td style="color:var(--text-bright)">Seismic Testnet</td></tr>
+              <tr><td style="color:var(--muted)">Chain ID</td><td style="color:var(--gold)">5124 (0x1404)</td></tr>
+              <tr><td style="color:var(--muted)">Chain Type</td><td style="color:var(--text-bright)">EVM L1</td></tr>
+              <tr><td style="color:var(--muted)">Block Time</td><td style="color:var(--green)">~600ms</td></tr>
+              <tr><td style="color:var(--muted)">Finality</td><td style="color:var(--text-bright)">1 block</td></tr>
+              <tr><td style="color:var(--muted)">RPC (HTTP)</td><td style="color:var(--mauve);font-size:10px">gcp-2.seismictest.net/rpc</td></tr>
+              <tr><td style="color:var(--muted)">RPC (WS)</td><td style="color:var(--mauve);font-size:10px">gcp-2.seismictest.net/ws</td></tr>
+              <tr><td style="color:var(--muted)">Explorer</td><td><a href="https://seismic-testnet.socialscan.io/" target="_blank" class="hash-link">socialscan.io ↗</a></td></tr>
+              <tr><td style="color:var(--muted)">Faucet</td><td><a href="https://faucet.seismictest.net/" target="_blank" class="hash-link">faucet.seismictest.net ↗</a></td></tr>
+              <tr><td style="color:var(--muted)">Support</td><td style="color:var(--muted2);font-size:10px">dev@seismic.systems</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Txns table -->
+    <div class="sec-hdr">
+      <div class="sec-title">Transactions (Latest Block)</div>
+      <button class="sec-btn" id="refreshTxBtn">↻ Refresh</button>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Tx Hash</th><th>From</th><th>To</th><th>Value (ETH)</th></tr></thead>
+        <tbody id="txBody">
+          <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:28px;font-family:'Space Mono',monospace;font-size:11px">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-inner">
+      <div class="footer-l">SeismicScan · Community Explorer · <span>Chain 5124</span></div>
+      <div class="footer-links">
+        <a href="https://seismic-testnet.socialscan.io/" target="_blank">Official Explorer ↗</a>
+        <a href="https://faucet.seismictest.net/" target="_blank">Faucet ↗</a>
+        <a href="mailto:dev@seismic.systems">dev@seismic.systems</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const RPC = 'https://gcp-2.seismictest.net/rpc';
+let provider;
+let blockHistory = [];
+
+const fmt = n => Number(n).toLocaleString();
+const shortHash = h => h ? h.slice(0,8)+'…'+h.slice(-6) : '—';
+const shortAddr = a => a ? a.slice(0,7)+'…'+a.slice(-5) : '—';
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2500);
+}
+
+function setStatus(ok){
+  const txt = document.getElementById('statusText');
+  const dot = document.querySelector('.live-dot');
+  txt.textContent = ok ? 'Live' : 'Offline';
+  const c = ok ? '#8db87a' : '#c97a4a';
+  dot.style.background = c; dot.style.boxShadow = `0 0 10px ${c}`;
+}
+
+function showErr(msg){
+  const el = document.getElementById('errBar');
+  el.textContent = '⚠ ' + msg; el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'), 5000);
+}
+
+function timeAgo(ts){
+  const d = Math.floor(Date.now()/1000) - Number(ts);
+  if(d < 60) return d + 's ago';
+  if(d < 3600) return Math.floor(d/60) + 'm ago';
+  return Math.floor(d/3600) + 'h ago';
+}
+
+function drawWave(){
+  const canvas = document.getElementById('waveCanvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.clearRect(0,0,W,H);
+
+  if(!blockHistory.length){
+    ctx.beginPath(); ctx.moveTo(0,H/2); ctx.lineTo(W,H/2);
+    ctx.strokeStyle='rgba(166,146,77,0.2)'; ctx.lineWidth=1.5; ctx.stroke(); return;
+  }
+
+  const vals = blockHistory.slice(-20).map(b=>Number(b.txCount));
+  const max = Math.max(...vals, 1);
+  const step = W / Math.max(vals.length-1, 1);
+
+  // gradient fill — plum to transparent
+  const grad = ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'rgba(130,90,109,0.3)');
+  grad.addColorStop(0.5,'rgba(166,146,77,0.1)');
+  grad.addColorStop(1,'rgba(0,0,0,0)');
+
+  ctx.beginPath();
+  vals.forEach((v,i)=>{
+    const x=i*step, y=H-(v/max)*(H*0.82)-H*0.08;
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.lineTo((vals.length-1)*step,H); ctx.lineTo(0,H); ctx.closePath();
+  ctx.fillStyle=grad; ctx.fill();
+
+  // gold line
+  ctx.beginPath();
+  vals.forEach((v,i)=>{
+    const x=i*step, y=H-(v/max)*(H*0.82)-H*0.08;
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.strokeStyle='#A6924D'; ctx.lineWidth=1.5; ctx.lineJoin='round'; ctx.stroke();
+
+  // dots
+  vals.forEach((v,i)=>{
+    const x=i*step, y=H-(v/max)*(H*0.82)-H*0.08;
+    ctx.beginPath(); ctx.arc(x,y,2.5,0,Math.PI*2);
+    ctx.fillStyle='#A6924D'; ctx.fill();
+  });
+}
+
+async function fetchBlocks(){
+  try {
+    const bn = await provider.getBlockNumber();
+    document.getElementById('latestBlock').textContent = fmt(bn);
+
+    const promises = [];
+    for(let i=0;i<10;i++) if(bn-i>=0) promises.push(provider.getBlock(bn-i, true));
+    const blocks = (await Promise.all(promises)).filter(Boolean);
+
+    blocks.forEach(b=>{
+      if(!blockHistory.find(x=>x.num===b.number))
+        blockHistory.push({num:b.number,txCount:b.transactions?.length||0,ts:b.timestamp});
+    });
+    blockHistory.sort((a,b)=>a.num-b.num);
+    if(blockHistory.length>40) blockHistory=blockHistory.slice(-40);
+    drawWave();
+
+    const latest = blocks[0];
+    if(latest){
+      document.getElementById('txCount').textContent = latest.transactions?.length||0;
+      document.getElementById('blockAge').textContent = timeAgo(latest.timestamp);
+    }
+
+    document.getElementById('blocksBody').innerHTML = blocks.slice(0,8).map(b=>`
+      <tr class="fade-in">
+        <td><span class="block-num">${fmt(b.number)}</span></td>
+        <td><span class="num-badge">${b.transactions?.length||0}</span></td>
+        <td class="miner-addr">${shortAddr(b.miner||b.author||'0x???')}</td>
+        <td class="age-text">${timeAgo(b.timestamp)}</td>
+      </tr>`).join('');
+
+    await fetchTxns(blocks[0]);
+    setStatus(true);
+  } catch(e){
+    setStatus(false);
+    showErr('RPC error: '+e.message);
+  }
+}
+
+async function fetchTxns(block){
+  const tbody = document.getElementById('txBody');
+  if(!block||!block.transactions?.length){
+    tbody.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px;font-family:Space Mono,monospace;font-size:11px">No transactions in latest block</td></tr>';
+    return;
+  }
+  tbody.innerHTML = block.transactions.slice(0,10).map(tx=>{
+    const hash=typeof tx==='string'?tx:tx.hash;
+    const from=typeof tx==='object'?shortAddr(tx.from):'—';
+    const to=typeof tx==='object'?shortAddr(tx.to):'—';
+    const val=typeof tx==='object'&&tx.value!=null?parseFloat(ethers.formatEther(tx.value)).toFixed(4):'—';
+    return `<tr class="fade-in">
+      <td><span class="hash-link" onclick="copyText('${hash}')">${shortHash(hash)}</span></td>
+      <td style="color:var(--muted2)">${from}</td>
+      <td style="color:var(--muted2)">${to}</td>
+      <td style="color:var(--green)">${val}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function fetchGas(){
+  try {
+    const gp = await provider.getFeeData();
+    const gwei = parseFloat(ethers.formatUnits(gp.gasPrice||0n,'gwei')).toFixed(3);
+    document.getElementById('gasPrice').textContent = gwei;
+  } catch(e){}
+}
+
+async function doSearch(){
+  const q = document.getElementById('searchInput').value.trim();
+  if(!q) return;
+  const result = document.getElementById('searchResult');
+  result.classList.remove('show');
+  document.getElementById('errBar').classList.remove('show');
+  try {
+    if(/^\d+$/.test(q)){
+      const b = await provider.getBlock(parseInt(q));
+      if(!b) throw new Error('Block not found');
+      result.innerHTML=`<div class="result-label">Block #${fmt(b.number)}</div>
+        <table class="result-table">
+          <tr><td>Block #</td><td>${fmt(b.number)}</td></tr>
+          <tr><td>Hash</td><td>${b.hash}</td></tr>
+          <tr><td>Timestamp</td><td>${new Date(Number(b.timestamp)*1000).toLocaleString()}</td></tr>
+          <tr><td>Transactions</td><td>${b.transactions?.length||0}</td></tr>
+          <tr><td>Gas Used</td><td>${fmt(b.gasUsed)}</td></tr>
+          <tr><td>Gas Limit</td><td>${fmt(b.gasLimit)}</td></tr>
+          <tr><td>Miner/Validator</td><td>${b.miner||b.author||'N/A'}</td></tr>
+        </table>`;
+      result.classList.add('show'); return;
+    }
+    if(ethers.isAddress(q)){
+      const [bal,nonce] = await Promise.all([provider.getBalance(q), provider.getTransactionCount(q)]);
+      result.innerHTML=`<div class="result-label">Address</div>
+        <table class="result-table">
+          <tr><td>Address</td><td>${q}</td></tr>
+          <tr><td>Balance</td><td>${parseFloat(ethers.formatEther(bal)).toFixed(6)} ETH</td></tr>
+          <tr><td>Tx Count</td><td>${nonce}</td></tr>
+        </table>`;
+      result.classList.add('show'); return;
+    }
+    showErr('Enter a valid block number or wallet address');
+  } catch(e){ showErr('Search failed: '+e.message); }
+}
+
+function copyText(txt){
+  navigator.clipboard.writeText(txt).then(()=>showToast('Copied!'));
+}
+
+async function init(){
+  try {
+    provider = new ethers.JsonRpcProvider(RPC, {chainId:5124, name:'seismic-testnet'});
+    await fetchBlocks();
+    await fetchGas();
+    setInterval(async()=>{ await fetchBlocks(); await fetchGas(); }, 3000);
+  } catch(e){ setStatus(false); showErr('Init failed: '+e.message); }
+}
+
+document.getElementById('searchBtn').addEventListener('click', doSearch);
+document.getElementById('searchInput').addEventListener('keydown', e=>{ if(e.key==='Enter') doSearch(); });
+document.getElementById('refreshBlocksBtn').addEventListener('click', fetchBlocks);
+document.getElementById('refreshTxBtn').addEventListener('click', async()=>{
+  const bn = await provider.getBlockNumber();
+  const b = await provider.getBlock(bn, true);
+  fetchTxns(b);
+});
+window.addEventListener('resize', drawWave);
+init();
+</script>
+</body>
+</html>
